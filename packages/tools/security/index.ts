@@ -1,9 +1,10 @@
 export {
   executeWithAuthorization,
   type AuthorizationDecision,
-  type AuthorizationProvider,
+  type ExecutionObserver,
   type ExecutionOutcome,
+  type PolicyDecisionProvider,
   type ProposedAction,
 } from "./pep";
 export { getAuthorizationProvider } from "./provider";
-export { bindableProvider } from "./providers/bindable";
+export { createOpaProvider, type OpaProviderOptions } from "./providers/opa";

@@ -1,20 +1,19 @@
-import type { AuthorizationProvider } from "./pep";
-import { bindableProvider } from "./providers/bindable";
+import type { PolicyDecisionProvider } from "./pep";
+import { createOpaProvider } from "./providers/opa";
 
 /**
- * Resolve the configured PDP adapter. Bindable remains the default for this
- * change; additional providers (such as OPA) can be registered here without
- * changing tool implementations or the PEP.
+ * Resolve the configured policy decision provider.
+ * OPA is the baseline provider; evidence integrations are independent.
  */
 export function getAuthorizationProvider(
-  name = process.env.AUTHORIZATION_PROVIDER || "bindable",
-): AuthorizationProvider {
+  name = process.env.AUTHORIZATION_PROVIDER || "opa",
+): PolicyDecisionProvider {
   switch (name.trim().toLowerCase()) {
-    case "bindable":
-      return bindableProvider;
+    case "opa":
+      return createOpaProvider();
     default:
       throw new Error(
-        `Unsupported AUTHORIZATION_PROVIDER "${name}". Supported providers: bindable.`,
+        `Unsupported AUTHORIZATION_PROVIDER "${name}". Supported providers: opa.`,
       );
   }
 }
