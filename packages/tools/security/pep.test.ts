@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   executeWithAuthorization,
-  type AuthorizationProvider,
+  type ExecutionObserver,
+  type PolicyDecisionProvider,
   type ProposedAction,
 } from "./pep";
 
@@ -12,31 +13,26 @@ const action: ProposedAction = {
 };
 
 describe("executeWithAuthorization", () => {
-  test("executes and reports the outcome after an affirmative decision", async () => {
-    const reported: unknown[] = [];
-    const provider: AuthorizationProvider = {
+  test("executes only after an affirmative PDP decision", async () => {
+    let executed = false;
+    const provider: PolicyDecisionProvider = {
       async authorize() {
         return { allowed: true, provider: "test" };
       },
-      async reportOutcome(_action, _decision, outcome) {
-        reported.push(outcome);
-      },
     };
-    const execute = async () => ({ issue_number: 42 });
 
-    const result = await executeWithAuthorization(action, provider, execute);
-
-    expect(result).toEqual({ issue_number: 42 });
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toMatchObject({
-      result: { issue_number: 42 },
-      durationMs: expect.any(Number),
+    const result = await executeWithAuthorization(action, provider, async () => {
+      executed = true;
+      return { issue_number: 42 };
     });
+
+    expect(executed).toBe(true);
+    expect(result).toEqual({ issue_number: 42 });
   });
 
-  test("does not execute when authorization is denied", async () => {
+  test("does not execute when the PDP denies the action", async () => {
     let executed = false;
-    const provider: AuthorizationProvider = {
+    const provider: PolicyDecisionProvider = {
       async authorize() {
         return {
           allowed: false,
@@ -55,25 +51,92 @@ describe("executeWithAuthorization", () => {
     expect(executed).toBe(false);
   });
 
-  test("reports execution failures before rethrowing them", async () => {
-    const reported: unknown[] = [];
-    const provider: AuthorizationProvider = {
+  test("notifies observers of decisions and execution outcomes", async () => {
+    const events: unknown[] = [];
+    const provider: PolicyDecisionProvider = {
       async authorize() {
         return { allowed: true, provider: "test" };
       },
-      async reportOutcome(_action, _decision, outcome) {
-        reported.push(outcome);
+    };
+    const observer: ExecutionObserver = {
+      async onDecision(_action, decision) {
+        events.push({ type: "decision", decision });
+      },
+      async onOutcome(_action, _decision, outcome) {
+        events.push({ type: "outcome", outcome });
+      },
+    };
+
+    await executeWithAuthorization(
+      action,
+      provider,
+      async () => ({ issue_number: 42 }),
+      [observer],
+    );
+
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ type: "decision" });
+    expect(events[1]).toMatchObject({
+      type: "outcome",
+      outcome: { result: { issue_number: 42 }, durationMs: expect.any(Number) },
+    });
+  });
+
+  test("notifies observers of denied decisions without invoking the executor", async () => {
+    let executed = false;
+    const decisions: boolean[] = [];
+    const provider: PolicyDecisionProvider = {
+      async authorize() {
+        return { allowed: false, provider: "test" };
+      },
+    };
+    const observer: ExecutionObserver = {
+      async onDecision(_action, decision) {
+        decisions.push(decision.allowed);
       },
     };
 
     await expect(
-      executeWithAuthorization(action, provider, async () => {
-        throw new Error("executor failed");
-      }),
+      executeWithAuthorization(
+        action,
+        provider,
+        async () => {
+          executed = true;
+        },
+        [observer],
+      ),
+    ).rejects.toThrow("Authorization denied");
+
+    expect(decisions).toEqual([false]);
+    expect(executed).toBe(false);
+  });
+
+  test("reports executor failures before rethrowing them", async () => {
+    const outcomes: unknown[] = [];
+    const provider: PolicyDecisionProvider = {
+      async authorize() {
+        return { allowed: true, provider: "test" };
+      },
+    };
+    const observer: ExecutionObserver = {
+      async onOutcome(_action, _decision, outcome) {
+        outcomes.push(outcome);
+      },
+    };
+
+    await expect(
+      executeWithAuthorization(
+        action,
+        provider,
+        async () => {
+          throw new Error("executor failed");
+        },
+        [observer],
+      ),
     ).rejects.toThrow("executor failed");
 
-    expect(reported).toHaveLength(1);
-    expect(reported[0]).toMatchObject({
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).toMatchObject({
       error: "executor failed",
       durationMs: expect.any(Number),
     });
