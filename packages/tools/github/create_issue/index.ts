@@ -4,29 +4,13 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { Gate, readConfig } from "@bindable-ai/gate";
+import { bindableProvider, executeWithAuthorization } from "../../security";
 import { resolveGitHubConfig } from "../config";
 
 export interface CreateIssueParams {
   title: string;
   body?: string;
   labels?: string[];
-}
-
-let bindableGate: Gate | undefined;
-
-function getBindableGate(): Gate {
-  if (bindableGate) return bindableGate;
-
-  const config = readConfig(process.env);
-  if (config.mode !== "connected") {
-    throw new Error(
-      "Bindable Gate is not connected. Set BINDABLE_AGENT_ID, BINDABLE_GATE_CREDENTIAL, and BINDABLE_API_BASE_URL.",
-    );
-  }
-
-  bindableGate = new Gate(config, { gateVersion: "sup/0.0.3" });
-  return bindableGate;
 }
 
 export async function createIssue(params: CreateIssueParams) {
@@ -39,8 +23,7 @@ export async function createIssue(params: CreateIssueParams) {
   }
 
   const { token, owner, repo } = await resolveGitHubConfig();
-  const gate = getBindableGate();
-  const call = {
+  const action = {
     tool: "github.create_issue",
     params: {
       repository: `${owner}/${repo}`,
@@ -51,13 +34,7 @@ export async function createIssue(params: CreateIssueParams) {
     callId: randomUUID(),
   };
 
-  const decision = await gate.before(call);
-  if (decision.outcome !== "released") {
-    throw new Error(decision.reason);
-  }
-
-  const startedAt = Date.now();
-  try {
+  return executeWithAuthorization(action, bindableProvider, async () => {
     const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
       method: "POST",
       headers: {
@@ -74,24 +51,11 @@ export async function createIssue(params: CreateIssueParams) {
     }
 
     const data = await res.json();
-    const result = {
+    return {
       issue_number: data.number,
       url: data.html_url,
     };
-
-    await gate.after(call, {
-      result,
-      durationMs: Date.now() - startedAt,
-    });
-
-    return result;
-  } catch (error) {
-    await gate.after(call, {
-      error: error instanceof Error ? error.message : String(error),
-      durationMs: Date.now() - startedAt,
-    });
-    throw error;
-  }
+  });
 }
 
 /**
