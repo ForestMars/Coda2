@@ -9,6 +9,7 @@ import type {
 interface BindableDecisionContext {
   gate: Gate;
   call: ProposedAction;
+  nativeDecision: unknown;
 }
 
 let bindableGate: Gate | undefined;
@@ -45,7 +46,7 @@ export const bindableProvider: AuthorizationProvider = {
       allowed: decision.outcome === "released",
       provider: "bindable",
       reason: decision.outcome === "released" ? undefined : decision.reason,
-      providerData: { gate, call } satisfies BindableDecisionContext,
+      providerData: { gate, call, nativeDecision: decision } satisfies BindableDecisionContext,
     };
   },
 
