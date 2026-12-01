@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { bindableProvider, executeWithAuthorization } from "../../security";
+import { executeWithAuthorization, getAuthorizationProvider } from "../../security";
 import { resolveGitHubConfig } from "../config";
 
 export interface CreateIssueParams {
@@ -34,7 +34,7 @@ export async function createIssue(params: CreateIssueParams) {
     callId: randomUUID(),
   };
 
-  return executeWithAuthorization(action, bindableProvider, async () => {
+  return executeWithAuthorization(action, getAuthorizationProvider(), async () => {
     const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
       method: "POST",
       headers: {
