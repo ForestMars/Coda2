@@ -79,13 +79,9 @@ export async function executeWithAuthorization<T>(
 
   const startedAt = Date.now();
 
+  let result: T;
   try {
-    const result = await execute();
-    await notifyOutcome(observers, action, decision, {
-      result,
-      durationMs: Date.now() - startedAt,
-    });
-    return result;
+    result = await execute();
   } catch (error) {
     // Preserve the executor error if evidence reporting also fails.
     try {
@@ -101,4 +97,10 @@ export async function executeWithAuthorization<T>(
     }
     throw error;
   }
+
+  await notifyOutcome(observers, action, decision, {
+    result,
+    durationMs: Date.now() - startedAt,
+  });
+  return result;
 }
