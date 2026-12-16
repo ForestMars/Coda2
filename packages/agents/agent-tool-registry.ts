@@ -36,18 +36,18 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
   coding: {
     description: 'Coding agent: handles file operations, shell commands, and code tasks',
     tools: [
-      // Filesystem operations
-      'fs/read',
-      'fs/write',
-      'fs/bash',
-      'fs/glob',
-      
-      // GitHub operations (available to both)
-      'github/get_repo_info',
-      'github/create_issue',
-      'github/search_issues',
-      'github/comment_issue',
-      'github/close_issue',
+      // Filesystem operations remain local to Coda2.
+      'fs.read',
+      'fs.write',
+      'fs.bash',
+      'fs.glob',
+
+      // GitHub operations execute through the Devo MCP toolserver.
+      'github.get_repo_info',
+      'github.create_issue',
+      'github.search_issues',
+      'github.comment_issue',
+      'github.closes_issue',
     ],
   },
 };
