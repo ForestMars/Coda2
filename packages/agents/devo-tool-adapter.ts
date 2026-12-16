@@ -86,7 +86,7 @@ export function buildDevoToolSet(
         tool.name,
         {
           description: tool.description ?? tool.name,
-          inputSchema: jsonSchema(tool.inputSchema),
+          inputSchema: jsonSchema(tool.inputSchema as Parameters<typeof jsonSchema>[0]),
           execute: async (input: Record<string, unknown>) =>
             executeDevoToolForAgent(
               agentType,
