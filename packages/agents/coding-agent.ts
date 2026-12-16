@@ -6,7 +6,7 @@
 
 // @ts-nocheck
 
-import { streamText, generateText } from 'ai';
+import { streamText, generateText, jsonSchema } from 'ai';
 import { ollama } from 'ai-sdk-ollama';
 import { join } from 'node:path';
 import { readFileSync } from 'fs';
@@ -15,6 +15,7 @@ import type { AgentSession, AgentEvent, AgentStep } from '@sup/types/types';
 import { logger } from '@sup/infra/logger';
 import { tools as registry, runTool } from '@sup/tools';
 import { filterToolsForAgent } from './agent-tool-registry';
+import { buildDevoToolSet, listDevoToolsForAgent } from './devo-tool-adapter';
 
 const ROUTER_MODEL = 'qwen3:8b';
 const CODER_MODEL = process.env.CODING_AGENT_MODEL || 'qwen2.5-coder:14b';
@@ -27,14 +28,7 @@ const instructions = readFileSync(
   'utf-8'
 ).replace('{CWD}', CWD);
 
-const toolRegistry = filterToolsForAgent(registry, 'coding');
-
-function toToolKey(name: string): string {
-  return name.replace('/', '_');
-}
-function fromToolKey(key: string): string {
-  return key.replace('_', '/');
-}
+const toolRegistry = filterToolsForAgent(registry, 'coding').filter((tool) => tool.name.startsWith('fs.'));
 
 function buildConversationHistory(events: AgentEvent[]): string {
   return events
@@ -204,20 +198,21 @@ export async function* codingAgent(
   const model = opts?.client || ollama(CODER_MODEL);
   logger.debug({ model: CODER_MODEL }, '[codingAgent] tool path');
 
-  const toolsMap = Object.fromEntries(
-    toolRegistry.map((t) => {
-      // Only transform FS tool names; keep others (like github/*) as-is
-      const toolKey = t.name.startsWith('fs/') ? toToolKey(t.name) : t.name;
-      return [
-        toolKey,
-        {
-          description: t.description,
-          parameters: t.parameters,
-          execute: async (args: any) => runTool(t.name, args),
-        },
-      ];
-    })
+  // Local filesystem capabilities stay inside Coda2. GitHub capabilities are
+  // discovered from Devo and invoked remotely through the policy-aware adapter.
+  const devoTools = await listDevoToolsForAgent('coding');
+  const localToolsMap = Object.fromEntries(
+    toolRegistry.map((tool) => [
+      tool.name,
+      {
+        description: tool.description,
+        inputSchema: jsonSchema(tool.inputSchema),
+        execute: async (args: any) => runTool(tool.name, args),
+      },
+    ])
   );
+  const remoteToolsMap = buildDevoToolSet('coding', devoTools);
+  const toolsMap = { ...localToolsMap, ...remoteToolsMap };
 
   logger.debug({ toolKeys: Object.keys(toolsMap) }, '[codingAgent] registered tools');
 
@@ -248,7 +243,7 @@ export async function* codingAgent(
       stream,
       (part) => {
         toolCallFired = true;
-        const originalName = fromToolKey(part.toolName);
+        const originalName = part.toolName;
         logger.debug({ toolName: originalName, args: part.args }, '[codingAgent] tool-call');
         pendingToolCalls.push({
           type: 'tool_call',
@@ -258,7 +253,7 @@ export async function* codingAgent(
         });
       },
       (part) => {
-        const originalName = fromToolKey(part.toolName);
+        const originalName = part.toolName;
         logger.debug({ toolName: originalName, result: part.result }, '[codingAgent] tool-result');
         session.events.push({
           type: 'TOOL_RESULT',
@@ -287,40 +282,7 @@ export async function* codingAgent(
       yield step;
     }
 
-    // ── Regex fallback ────────────────────────────────────────────────────
-    if (!toolCallFired) {
-      const raw = bestText(text, reasoning);
-      logger.debug({ raw }, '[codingAgent] no native tool call, trying regex fallback');
 
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        try {
-          const parsed = JSON.parse(jsonMatch[0]);
-          const toolKey = parsed.name || parsed.tool || parsed.toolName;
-          // Try both: if it looks like an FS tool (fs_*), convert back; otherwise use as-is
-          const originalName = toolKey.startsWith('fs_') ? fromToolKey(toolKey) : toolKey;
-          const toolDef = toolRegistry.find((t) => t.name === originalName);
-          const args = parsed.arguments ?? parsed.parameters ?? parsed.args;
-          logger.debug({ toolKey, originalName, hasToolDef: !!toolDef, args }, '[codingAgent] regex fallback parsed');
-
-          if (toolDef && args != null) {
-            toolCallFired = true;
-            yield { type: 'tool_call', timestamp: Date.now(), toolId: originalName, parameters: args };
-            const toolResult = await runTool(originalName, args);
-            session.events.push({
-              type: 'TOOL_RESULT',
-              payload: { toolId: originalName, result: toolResult, args },
-              timestamp: Date.now(),
-            });
-            yield { type: 'tool_result', timestamp: Date.now(), toolId: originalName, result: toolResult };
-          }
-        } catch (e) {
-          logger.debug({ err: e }, '[codingAgent] regex fallback parse error');
-        }
-      } else {
-        logger.debug('[codingAgent] regex fallback: no JSON found in response');
-      }
-    }
 
     if (!toolCallFired) {
       const finalText = bestText(text, reasoning);

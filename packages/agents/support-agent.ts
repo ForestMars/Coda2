@@ -18,8 +18,8 @@ import { rebuildGraph } from '@sup/lib/graph-reducer';
 import { AgentRuntime, AgentRuntimeStatus } from '@sup/lib';
 import { logger } from '@sup/infra/logger';
 import { CONTEXT_ANCHOR } from '@sup/agents/config';
-import { tools as registry, runTool } from "@sup/tools";
-import { filterToolsForAgent } from "./agent-tool-registry";
+import type { DevoToolDefinition } from "@sup/tools";
+import { executeDevoToolForAgent, listDevoToolsForAgent } from "./devo-tool-adapter";
 // import { OutputPort } from '@sup/domain';
 
 // const DEFAULT_MODEL = 'qwen2.5:7b'; // AGENT_MODEL
@@ -41,16 +41,36 @@ const supportAgentConfig: AgentConfig = {
 };
 
 /**
- * Convert the canonical MCP JSON Schemas into AI SDK 6 tool definitions.
- * The manifest remains the source of truth; this is only the provider adapter.
+ * Devo requires the caller's IANA timezone for day.get. Coda supplies that
+ * from its own runtime, so do not ask the model to invent or choose it.
+ */
+export function getModelInputSchema(tool: DevoToolDefinition): Record<string, unknown> {
+  if (tool.name !== 'day.get') return tool.inputSchema;
+
+  const properties =
+    tool.inputSchema.properties && typeof tool.inputSchema.properties === 'object'
+      ? { ...(tool.inputSchema.properties as Record<string, unknown>) }
+      : {};
+  delete properties.timezone;
+
+  const required = Array.isArray(tool.inputSchema.required)
+    ? tool.inputSchema.required.filter((field) => field !== 'timezone')
+    : [];
+  const { required: _required, ...schema } = tool.inputSchema;
+
+  return {
+    ...schema,
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+  };
+}
+
+/**
+ * Convert Devo's canonical MCP JSON Schemas into AI SDK 6 tool definitions.
  */
 export function buildSupportToolSet(
-  availableTools: Array<{
-    name: string;
-    description: string;
-    inputSchema: any;
-  }> = filterToolsForAgent(registry, 'support'),
-  executeTool: (toolName: string, input: any) => Promise<unknown> = runTool,
+  availableTools: DevoToolDefinition[],
+  executeTool: (toolName: string, input: Record<string, unknown>) => Promise<unknown>,
 ) {
   return Object.fromEntries(
     availableTools.map((tool) => {
@@ -61,13 +81,21 @@ export function buildSupportToolSet(
       return [
         tool.name,
         {
-          description: tool.description,
-          inputSchema: jsonSchema(tool.inputSchema),
+          description: tool.description ?? tool.name,
+          inputSchema: jsonSchema(getModelInputSchema(tool)),
           execute: async (input) => executeTool(tool.name, input),
         },
       ];
     }),
   );
+}
+
+/**
+ * Current weekday lookups are deterministic and should not depend on model
+ * tool-selection behavior.
+ */
+export function isCurrentDayQuestion(input: string): boolean {
+  return /\bwhat day(?: of the week)?(?: is(?: it)?)?(?: today)?\b/i.test(input);
 }
 
 /**
@@ -176,10 +204,17 @@ export async function* supportAgent(
     ? `${conversationHistory}\nUser: ${userInput}`
     : userInput;
 
-  // Capture the exact assembled prompt and equivalent native Ollama request
-  // for an isolated reproduction. This does not execute returned tool calls.
+  // Discover all allowlisted SUPPORT tools from Devo's MCP catalog.
+  const supportTools = await listDevoToolsForAgent("support");
+  const supportToolSet = buildSupportToolSet(
+    supportTools,
+    (toolName, input) =>
+      executeDevoToolForAgent("support", toolName, input),
+  );
+
+  // Capture the exact assembled prompt and tool catalog for an isolated reproduction.
   if (process.env.CODA_DEBUG_PROMPT === 'true') {
-    const ollamaTools = filterToolsForAgent(registry, 'support').map((tool) => ({
+    const ollamaTools = supportTools.map((tool) => ({
       type: 'function',
       function: {
         name: tool.name,
@@ -219,11 +254,57 @@ export async function* supportAgent(
  */
   const startTime = performance.now();
 
+  // Mirror Polyglot's deterministic weekday route, but execute through Devo's
+  // Streamable HTTP MCP client rather than the legacy day-server.
+  if (isCurrentDayQuestion(userInput)) {
+    yield {
+      type: 'tool_call',
+      timestamp: Date.now(),
+      toolId: 'day.get',
+      parameters: {},
+    };
+
+    const dayResult = await executeDevoToolForAgent('support', 'day.get', {});
+    session.events.push({
+      type: 'TOOL_RESULT',
+      payload: { toolId: 'day.get', result: dayResult, args: {} },
+      timestamp: Date.now(),
+    });
+
+    yield {
+      type: 'tool_result',
+      timestamp: Date.now(),
+      toolId: 'day.get',
+      result: dayResult,
+    };
+
+    const dayText =
+      dayResult &&
+      typeof dayResult === 'object' &&
+      typeof (dayResult as { text?: unknown }).text === 'string'
+        ? (dayResult as { text: string }).text
+        : dayResult &&
+            typeof dayResult === 'object' &&
+            typeof (dayResult as { day?: unknown }).day === 'string'
+          ? `Today is ${(dayResult as { day: string }).day}.`
+          : JSON.stringify(dayResult);
+
+    yield { type: 'final', timestamp: Date.now(), text: dayText };
+
+    logger.info({
+      latencyMs: Math.round(performance.now() - startTime),
+      model: supportAgentConfig.model,
+      toolCalls: 1,
+    }, 'inference_complete');
+
+    return;
+  }
+
   const response = await generateText({
     model,
     system: systemPrompt,
     temperature: supportAgentConfig.temperature,
-    tools: buildSupportToolSet(),
+    tools: supportToolSet,
     prompt: fullPrompt,
   });
 

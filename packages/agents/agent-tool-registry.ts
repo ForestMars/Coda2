@@ -25,7 +25,10 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
   support: {
     description: 'Support agent: handles customer inquiries, order lookups, issue tracking',
     tools: [
-      // GitHub operations (names must match packages/tools/registry.json)
+      // Native Devo capabilities exposed to the support agent.
+      'day.get',
+
+      // GitHub operations execute through the Devo MCP tool catalog.
       'github.create_issue',
       'github.search_issues',
       'github.comment_issue',
@@ -36,18 +39,18 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
   coding: {
     description: 'Coding agent: handles file operations, shell commands, and code tasks',
     tools: [
-      // Filesystem operations
-      'fs/read',
-      'fs/write',
-      'fs/bash',
-      'fs/glob',
-      
-      // GitHub operations (available to both)
-      'github/get_repo_info',
-      'github/create_issue',
-      'github/search_issues',
-      'github/comment_issue',
-      'github/close_issue',
+      // Filesystem operations remain local to Coda2.
+      'fs.read',
+      'fs.write',
+      'fs.bash',
+      'fs.glob',
+
+      // GitHub operations execute through the Devo MCP toolserver.
+      'github.get_repo_info',
+      'github.create_issue',
+      'github.search_issues',
+      'github.comment_issue',
+      'github.closes_issue',
     ],
   },
 };
@@ -68,7 +71,7 @@ export function getAllowedToolsForAgent(agentType: AgentType): string[] {
 /**
  * Filter a tool registry by agent type.
  * @param tools Full list of available tools from registry
- * @param agentType The agent type to filter for
+ * @param agentType The agent type (e.g., 'support', 'coding')
  * @returns Only the tools this agent is allowed to use
  */
 export function filterToolsForAgent<T extends { name: string }>(
