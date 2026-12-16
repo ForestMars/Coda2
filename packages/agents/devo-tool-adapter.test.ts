@@ -7,6 +7,7 @@ import {
 import type { DevoToolDefinition } from "@sup/tools";
 
 const supportCatalog: DevoToolDefinition[] = [
+  "day.get",
   "github.create_issue",
   "github.search_issues",
   "github.comment_issue",
@@ -27,12 +28,32 @@ test("discovers only the remote tools allowed for the support agent", async () =
 
   const tools = await listDevoToolsForAgent("support", dependencies);
   expect(tools.map((tool) => tool.name)).toEqual([
+    "day.get",
     "github.create_issue",
     "github.search_issues",
     "github.comment_issue",
     "github.closes_issue",
   ]);
   expect(tools.some((tool) => tool.name === "github.get_repo_info")).toBe(false);
+});
+
+
+test("executes day.get through Devo for the support agent", async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const dependencies: DevoToolAdapterDependencies = {
+    listTools: async () => supportCatalog,
+    callTool: async (name, args) => {
+      calls.push({ name, args });
+      return { day: "Tuesday", text: "Today is Tuesday" };
+    },
+    createPolicyProvider: () => ({
+      authorize: async () => ({ allowed: true, provider: "test" }),
+    }),
+  };
+
+  const result = await executeDevoToolForAgent("support", "day.get", {}, dependencies);
+  expect(result).toEqual({ day: "Tuesday", text: "Today is Tuesday" });
+  expect(calls).toEqual([{ name: "day.get", args: {} }]);
 });
 
 test("fails closed when an allowlisted remote capability is missing", async () => {
