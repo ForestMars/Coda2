@@ -70,7 +70,7 @@ export function buildSupportToolSet(
  * tool-selection behavior.
  */
 export function isCurrentDayQuestion(input: string): boolean {
-  return /\\bwhat day(?: of the week)?(?: is(?: it)?)?(?: today)?\\b/i.test(input);
+  return /\bwhat day(?: of the week)?(?: is(?: it)?)?(?: today)?\b/i.test(input);
 }
 
 /**
