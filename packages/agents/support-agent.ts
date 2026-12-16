@@ -41,6 +41,31 @@ const supportAgentConfig: AgentConfig = {
 };
 
 /**
+ * Devo requires the caller's IANA timezone for day.get. Coda supplies that
+ * from its own runtime, so do not ask the model to invent or choose it.
+ */
+function getModelInputSchema(tool: DevoToolDefinition): Record<string, unknown> {
+  if (tool.name !== 'day.get') return tool.inputSchema;
+
+  const properties =
+    tool.inputSchema.properties && typeof tool.inputSchema.properties === 'object'
+      ? { ...(tool.inputSchema.properties as Record<string, unknown>) }
+      : {};
+  delete properties.timezone;
+
+  const required = Array.isArray(tool.inputSchema.required)
+    ? tool.inputSchema.required.filter((field) => field !== 'timezone')
+    : [];
+  const { required: _required, ...schema } = tool.inputSchema;
+
+  return {
+    ...schema,
+    properties,
+    ...(required.length > 0 ? { required } : {}),
+  };
+}
+
+/**
  * Convert Devo's canonical MCP JSON Schemas into AI SDK 6 tool definitions.
  */
 export function buildSupportToolSet(
@@ -57,7 +82,7 @@ export function buildSupportToolSet(
         tool.name,
         {
           description: tool.description ?? tool.name,
-          inputSchema: jsonSchema(tool.inputSchema),
+          inputSchema: jsonSchema(getModelInputSchema(tool)),
           execute: async (input) => executeTool(tool.name, input),
         },
       ];
