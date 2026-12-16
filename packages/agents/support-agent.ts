@@ -41,8 +41,7 @@ const supportAgentConfig: AgentConfig = {
 };
 
 /**
- * Convert a JSON Schema tool definition into an AI SDK 6 tool definition.
- * Local Coda tools and remote Devo tools share the same schema shape.
+ * Convert Devo's canonical MCP JSON Schemas into AI SDK 6 tool definitions.
  */
 export function buildSupportToolSet(
   availableTools: DevoToolDefinition[],
