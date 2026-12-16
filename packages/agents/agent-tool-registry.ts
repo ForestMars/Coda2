@@ -25,7 +25,7 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
   support: {
     description: 'Support agent: handles customer inquiries, order lookups, issue tracking',
     tools: [
-      // Native Coda capabilities remain local to the support agent.
+      // Native Devo capabilities exposed to the support agent.
       'day.get',
 
       // GitHub operations execute through the Devo MCP tool catalog.
