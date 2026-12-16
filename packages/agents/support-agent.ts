@@ -18,8 +18,8 @@ import { rebuildGraph } from '@sup/lib/graph-reducer';
 import { AgentRuntime, AgentRuntimeStatus } from '@sup/lib';
 import { logger } from '@sup/infra/logger';
 import { CONTEXT_ANCHOR } from '@sup/agents/config';
-import { tools as registry, runTool } from "@sup/tools";
-import { filterToolsForAgent } from "./agent-tool-registry";
+import type { DevoToolDefinition } from "@sup/tools";
+import { executeDevoToolForAgent, listDevoToolsForAgent } from "./devo-tool-adapter";
 // import { OutputPort } from '@sup/domain';
 
 // const DEFAULT_MODEL = 'qwen2.5:7b'; // AGENT_MODEL
@@ -45,12 +45,8 @@ const supportAgentConfig: AgentConfig = {
  * The manifest remains the source of truth; this is only the provider adapter.
  */
 export function buildSupportToolSet(
-  availableTools: Array<{
-    name: string;
-    description: string;
-    inputSchema: any;
-  }> = filterToolsForAgent(registry, 'support'),
-  executeTool: (toolName: string, input: any) => Promise<unknown> = runTool,
+  availableTools: DevoToolDefinition[],
+  executeTool: (toolName: string, input: Record<string, unknown>) => Promise<unknown>,
 ) {
   return Object.fromEntries(
     availableTools.map((tool) => {
@@ -176,10 +172,19 @@ export async function* supportAgent(
     ? `${conversationHistory}\nUser: ${userInput}`
     : userInput;
 
+  // Discover the remote catalog for this agent. GitHub execution goes through
+  // Devo; create_issue remains gated by Coda's existing OPA-backed PEP.
+  const supportTools = await listDevoToolsForAgent("support");
+  const supportToolSet = buildSupportToolSet(
+    supportTools,
+    (toolName, input) =>
+      executeDevoToolForAgent("support", toolName, input),
+  );
+
   // Capture the exact assembled prompt and equivalent native Ollama request
   // for an isolated reproduction. This does not execute returned tool calls.
   if (process.env.CODA_DEBUG_PROMPT === 'true') {
-    const ollamaTools = filterToolsForAgent(registry, 'support').map((tool) => ({
+    const ollamaTools = supportTools.map((tool) => ({
       type: 'function',
       function: {
         name: tool.name,
@@ -223,7 +228,7 @@ export async function* supportAgent(
     model,
     system: systemPrompt,
     temperature: supportAgentConfig.temperature,
-    tools: buildSupportToolSet(),
+    tools: supportToolSet,
     prompt: fullPrompt,
   });
 
