@@ -1,14 +1,24 @@
 /**
  * Provider-independent policy enforcement point for tool execution.
  *
- * Coda owns the enforcement boundary. PDPs make authorization decisions;
- * optional observers receive decision and execution lifecycle events.
+ * Coda owns the agent-side enforcement boundary. PDPs make authorization
+ * decisions; optional observers receive decision and execution lifecycle events.
  */
+
+export interface AuthorizationContext {
+  /** Trusted agent identity assigned by Coda's adapter, never model-supplied. */
+  agent: string;
+  /** Enforcement layer that constructed the proposed action. */
+  enforcementPoint: string;
+  /** Reserved for a separately verified human-approval signal. */
+  userConfirmed?: boolean;
+}
 
 export interface ProposedAction {
   tool: string;
   params: Record<string, unknown>;
   callId: string;
+  context?: AuthorizationContext;
 }
 
 export interface ExecutionOutcome {
