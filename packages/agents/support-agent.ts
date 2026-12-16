@@ -108,7 +108,7 @@ function buildConversationHistory(events: AgentEvent[]): string {
       return null;
     })
     .filter(Boolean)
-    .join('\\n');
+    .join('\n');
 }
 
 
@@ -178,12 +178,12 @@ export async function* supportAgent(
     instructions,           // Constitution — who you are, non-negotiables
     protocol.systemPrompt,  // What to do RIGHT NOW — close to the data it governs
     CONTEXT_ANCHOR,         // How to interpret what follows
-    '### CURRENT KNOWLEDGE_GRAPH\\n' +
-    'The following represents memory reconstructed from this conversation\\'s event history. ' +
+    '### CURRENT KNOWLEDGE_GRAPH\n' +
+    'The following represents memory reconstructed from this conversation\'s event history. ' +
     'Only records explicitly present in the event history are facts; ' +
-    'a session or message does not imply a ticket or project issue.\\n',
+    'a session or message does not imply a ticket or project issue.\n',
     graphContext,           // The World Model — last thing read, most salient
-  ].filter(Boolean).join('\\n\\n');
+  ].filter(Boolean).join('\n\n');
 
   // Include reconstructed conversation history in the prompt so the model
   // can resolve cross-turn references (e.g. "it" → order #999).
@@ -191,7 +191,7 @@ export async function* supportAgent(
   // graph state alone is not sufficient for pronoun/entity resolution.
   const conversationHistory = buildConversationHistory(session.events);
   const fullPrompt = conversationHistory
-    ? `${conversationHistory}\\nUser: ${userInput}`
+    ? `${conversationHistory}\nUser: ${userInput}`
     : userInput;
 
   // GitHub operations execute through Devo. Keep non-GitHub support tools,
@@ -294,7 +294,7 @@ export async function* supportAgent(
       model,
       system: systemPrompt,
       temperature: supportAgentConfig.temperature,
-      prompt: `${updatedHistory}\\n\\nBased on the tool results above, summarize the current status for the user.`,
+      prompt: `${updatedHistory}\n\nBased on the tool results above, summarize the current status for the user.`,
     });
 
     yield { type: 'final', timestamp: Date.now(), text: finalResponse.text };
