@@ -154,7 +154,13 @@ bun install
 
 ### Running the Support Agent
 
-Create a local `.auth` file containing your `GITHUB_TOKEN`. The tracked `.env` supplies the default target repository through `GH_REPO` (currently `coffee`). The support scripts load `.env` first and `.auth` second, so credentials can override defaults without discarding the repository setting.
+GitHub tools are hosted by Devo's containerized MCP toolserver. Add the service to this project and start the Devo stack:
+
+```sh
+devo add toolserver
+```
+
+The generated service configuration owns the GitHub token and target repository. Coda connects to `TOOLSERVER_URL` (the local default is `http://127.0.0.1:8000/mcp`). The support agent discovers the Devo catalog at runtime; it does not load Coda's local GitHub tool handlers. GitHub issue creation still passes through Coda's OPA-backed policy enforcement point before Devo executes the write.
 
 Run the support CLI with:
 
@@ -162,7 +168,7 @@ Run the support CLI with:
 bun run sup
 ```
 
-This script sets `AGENT_TYPE=support` and explicitly loads both `.env` and `.auth`. The generic `bun run cli` script does not load the credential file.
+This script sets `AGENT_TYPE=support` and loads `.env` followed by `.auth` for other local credentials. The generic `bun run cli` script does not load the credential file. Start the Devo toolserver before making a request that needs GitHub tools.
 
 ### Running Backend Services
 
