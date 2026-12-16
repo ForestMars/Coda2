@@ -40,7 +40,13 @@ test('exposes Devo day.get as an AI SDK tool and forwards its result', async () 
       description: 'Returns the current day of the week',
       inputSchema: {
         type: 'object',
-        properties: {},
+        properties: {
+          timezone: {
+            type: 'string',
+            description: 'IANA timezone of the calling client',
+          },
+        },
+        required: ['timezone'],
         additionalProperties: false,
       },
     },
