@@ -6,6 +6,7 @@ const action: ProposedAction = {
   tool: "github.create_issue",
   params: { repository: "ForestMars/coffee", title: "Test issue" },
   callId: "call-1",
+  context: { agent: "support", enforcementPoint: "coda" },
 };
 
 describe("OPA policy decision provider", () => {
