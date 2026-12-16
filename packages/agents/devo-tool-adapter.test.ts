@@ -46,6 +46,7 @@ test("executes day.get through Devo for the support agent", async () => {
       calls.push({ name, args });
       return { day: "Tuesday", text: "Today is Tuesday" };
     },
+    getClientTimezone: () => "America/New_York",
     createPolicyProvider: () => ({
       authorize: async () => ({ allowed: true, provider: "test" }),
     }),
@@ -53,7 +54,10 @@ test("executes day.get through Devo for the support agent", async () => {
 
   const result = await executeDevoToolForAgent("support", "day.get", {}, dependencies);
   expect(result).toEqual({ day: "Tuesday", text: "Today is Tuesday" });
-  expect(calls).toEqual([{ name: "day.get", args: {} }]);
+  expect(calls).toEqual([{
+    name: "day.get",
+    args: { timezone: "America/New_York" },
+  }]);
 });
 
 test("fails closed when an allowlisted remote capability is missing", async () => {
