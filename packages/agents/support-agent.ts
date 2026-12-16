@@ -18,8 +18,7 @@ import { rebuildGraph } from '@sup/lib/graph-reducer';
 import { AgentRuntime, AgentRuntimeStatus } from '@sup/lib';
 import { logger } from '@sup/infra/logger';
 import { CONTEXT_ANCHOR } from '@sup/agents/config';
-import { tools as registry, runTool, type DevoToolDefinition } from "@sup/tools";
-import { filterToolsForAgent } from "./agent-tool-registry";
+import type { DevoToolDefinition } from "@sup/tools";
 import { executeDevoToolForAgent, listDevoToolsForAgent } from "./devo-tool-adapter";
 // import { OutputPort } from '@sup/domain';
 
@@ -65,27 +64,6 @@ export function buildSupportToolSet(
       ];
     }),
   );
-}
-
-/**
- * Keep Coda-local capabilities local while routing GitHub tools through Devo.
- * This makes the two execution paths explicit and independently testable.
- */
-export function buildSupportToolRegistry(
-  localTools: DevoToolDefinition[],
-  remoteTools: DevoToolDefinition[],
-  executeLocalTool: (toolName: string, input: Record<string, unknown>) => Promise<unknown>,
-  executeRemoteTool: (toolName: string, input: Record<string, unknown>) => Promise<unknown>,
-) {
-  const localToolSet = buildSupportToolSet(localTools, executeLocalTool);
-  const remoteToolSet = buildSupportToolSet(remoteTools, executeRemoteTool);
-  const collisions = Object.keys(localToolSet).filter((name) => name in remoteToolSet);
-
-  if (collisions.length > 0) {
-    throw new Error(`Support tools are registered locally and remotely: ${collisions.join(", ")}.`);
-  }
-
-  return { ...localToolSet, ...remoteToolSet };
 }
 
 /**
@@ -194,23 +172,17 @@ export async function* supportAgent(
     ? `${conversationHistory}\nUser: ${userInput}`
     : userInput;
 
-  // GitHub operations execute through Devo. Keep non-GitHub support tools,
-  // such as day.get, in Coda's local registry and dispatch them locally.
-  const localSupportTools = filterToolsForAgent(registry, 'support')
-    .filter((tool) => !tool.name.startsWith('github.'));
-  const remoteSupportTools = await listDevoToolsForAgent("support");
-  const supportToolDefinitions = [...localSupportTools, ...remoteSupportTools];
-  const supportToolSet = buildSupportToolRegistry(
-    localSupportTools,
-    remoteSupportTools,
-    runTool,
+  // Discover all allowlisted SUPPORT tools from Devo's MCP catalog.
+  const supportTools = await listDevoToolsForAgent("support");
+  const supportToolSet = buildSupportToolSet(
+    supportTools,
     (toolName, input) =>
       executeDevoToolForAgent("support", toolName, input),
   );
 
   // Capture the exact assembled prompt and tool catalog for an isolated reproduction.
   if (process.env.CODA_DEBUG_PROMPT === 'true') {
-    const ollamaTools = supportToolDefinitions.map((tool) => ({
+    const ollamaTools = supportTools.map((tool) => ({
       type: 'function',
       function: {
         name: tool.name,
