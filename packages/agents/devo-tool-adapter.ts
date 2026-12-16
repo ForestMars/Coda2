@@ -30,8 +30,8 @@ const defaultDependencies: DevoToolAdapterDependencies = {
 };
 
 function getAllowedRemoteTools(agentType: AgentType): string[] {
-  return getAllowedToolsForAgent(agentType).filter((name) =>
-    name.startsWith("github."),
+  return getAllowedToolsForAgent(agentType).filter(
+    (name) => name === "day.get" || name.startsWith("github."),
   );
 }
 
