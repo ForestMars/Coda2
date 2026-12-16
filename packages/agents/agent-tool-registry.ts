@@ -25,7 +25,10 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
   support: {
     description: 'Support agent: handles customer inquiries, order lookups, issue tracking',
     tools: [
-      // GitHub operations (names must match the Devo MCP tool catalog)
+      // Native Coda capabilities remain local to the support agent.
+      'day.get',
+
+      // GitHub operations execute through the Devo MCP tool catalog.
       'github.create_issue',
       'github.search_issues',
       'github.comment_issue',
@@ -68,7 +71,7 @@ export function getAllowedToolsForAgent(agentType: AgentType): string[] {
 /**
  * Filter a tool registry by agent type.
  * @param tools Full list of available tools from registry
- * @param agentType The agent type to filter for
+ * @param agentType The agent type (e.g., 'support', 'coding')
  * @returns Only the tools this agent is allowed to use
  */
 export function filterToolsForAgent<T extends { name: string }>(
