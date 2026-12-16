@@ -8,6 +8,7 @@ import {
   getAuthorizationProvider,
   type DevoToolDefinition,
   type PolicyDecisionProvider,
+  type ProposedAction,
 } from "@sup/tools";
 import {
   getAllowedToolsForAgent,
@@ -29,16 +30,93 @@ const defaultDependencies: DevoToolAdapterDependencies = {
   createPolicyProvider: getAuthorizationProvider,
 };
 
+// Repo identity is an adapter dependency, not a capability the model needs.
+const REPOSITORY_INFO_TOOL = "github.get_repo_info";
+
 function getAllowedRemoteTools(agentType: AgentType): string[] {
-  return getAllowedToolsForAgent(agentType).filter((name) =>
-    name.startsWith("github."),
+  return getAllowedToolsForAgent(agentType).filter(
+    (name) => name.startsWith("github.") && name !== REPOSITORY_INFO_TOOL,
   );
+}
+
+async function getConfiguredRepository(
+  dependencies: DevoToolAdapterDependencies,
+): Promise<string> {
+  const repoInfo = await dependencies.callTool(REPOSITORY_INFO_TOOL, {});
+  if (
+    !repoInfo ||
+    typeof repoInfo !== "object" ||
+    typeof (repoInfo as { fullName?: unknown }).fullName !== "string" ||
+    !(repoInfo as { fullName: string }).fullName.trim()
+  ) {
+    throw new Error(
+      "Devo github.get_repo_info did not return a configured fullName.",
+    );
+  }
+  return (repoInfo as { fullName: string }).fullName;
+}
+
+/**
+ * Construct a canonical resource-scoped action from the trusted Devo
+ * repository identity and the validated agent tool arguments. Never accept
+ * repository identity or agent identity from model-supplied arguments.
+ */
+function buildProposedAction(
+  agentType: AgentType,
+  toolName: string,
+  repository: string,
+  input: Record<string, unknown>,
+): ProposedAction {
+  let params: Record<string, unknown>;
+
+  switch (toolName) {
+    case "github.create_issue":
+      params = {
+        repository,
+        title: input.title,
+        body: input.body,
+        labels: input.labels,
+      };
+      break;
+    case "github.search_issues":
+      params = {
+        repository,
+        query: input.query,
+        state: input.state,
+      };
+      break;
+    case "github.comment_issue":
+      params = {
+        repository,
+        issue_number: input.issue_number,
+        body: input.body,
+      };
+      break;
+    case "github.closes_issue":
+      params = {
+        repository,
+        issue_number: input.issue_number,
+      };
+      break;
+    default:
+      throw new Error(`No authorization action mapping exists for "${toolName}".`);
+  }
+
+  return {
+    tool: toolName,
+    params,
+    callId: randomUUID(),
+    context: {
+      agent: agentType,
+      enforcementPoint: "coda",
+    },
+  };
 }
 
 /**
  * Return only the Devo catalog entries explicitly allowed for this agent.
- * A missing configured capability is an initialization error, not a silently
- * reduced tool set.
+ * The repository-info helper is required for resource binding but is kept
+ * internal; it is not exposed as a model-callable tool.
  */
 export async function listDevoToolsForAgent(
   agentType: AgentType,
@@ -47,11 +125,12 @@ export async function listDevoToolsForAgent(
   const allowedNames = getAllowedRemoteTools(agentType);
   const discovered = await dependencies.listTools();
   const discoveredByName = new Map(discovered.map((tool) => [tool.name, tool]));
-  const missing = allowedNames.filter((name) => !discoveredByName.has(name));
+  const requiredNames = [...allowedNames, REPOSITORY_INFO_TOOL];
+  const missing = requiredNames.filter((name) => !discoveredByName.has(name));
 
   if (missing.length > 0) {
     throw new Error(
-      `Devo toolserver is missing ${agentType} agent tool(s): ${missing.join(", ")}.`,
+      `Devo toolserver is missing ${agentType} agent capability/capabilities: ${missing.join(", ")}.`,
     );
   }
 
@@ -101,9 +180,9 @@ export function buildDevoToolSet(
 }
 
 /**
- * Execute a request-scoped Devo tool. Coda's existing PEP remains in front of
- * GitHub issue creation; the Devo server owns credentials and performs the
- * actual GitHub API operation.
+ * Execute a GitHub operation only after Coda's PDP authorizes a canonical,
+ * repository-scoped action. This protects every GitHub issue operation
+ * exposed to the Coda agents, including reads and writes.
  */
 export async function executeDevoToolForAgent(
   agentType: AgentType,
@@ -117,32 +196,8 @@ export async function executeDevoToolForAgent(
     );
   }
 
-  if (toolName !== "github.create_issue") {
-    return dependencies.callTool(toolName, input);
-  }
-
-  const repoInfo = await dependencies.callTool("github.get_repo_info", {});
-  if (
-    !repoInfo ||
-    typeof repoInfo !== "object" ||
-    typeof (repoInfo as { fullName?: unknown }).fullName !== "string" ||
-    !(repoInfo as { fullName: string }).fullName.trim()
-  ) {
-    throw new Error(
-      "Devo github.get_repo_info did not return a configured fullName.",
-    );
-  }
-
-  const action = {
-    tool: "github.create_issue",
-    params: {
-      repository: (repoInfo as { fullName: string }).fullName,
-      title: input.title,
-      body: input.body,
-      labels: input.labels,
-    },
-    callId: randomUUID(),
-  };
+  const repository = await getConfiguredRepository(dependencies);
+  const action = buildProposedAction(agentType, toolName, repository, input);
 
   return executeWithAuthorization(
     action,

@@ -1,5 +1,6 @@
 export {
   executeWithAuthorization,
+  type AuthorizationContext,
   type AuthorizationDecision,
   type ExecutionObserver,
   type ExecutionOutcome,

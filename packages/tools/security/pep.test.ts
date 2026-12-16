@@ -10,6 +10,7 @@ const action: ProposedAction = {
   tool: "github.create_issue",
   params: { repository: "ForestMars/coffee", title: "Test issue" },
   callId: "call-1",
+  context: { agent: "support", enforcementPoint: "coda" },
 };
 
 describe("executeWithAuthorization", () => {
@@ -47,6 +48,23 @@ describe("executeWithAuthorization", () => {
         executed = true;
       }),
     ).rejects.toThrow("Policy denied the action.");
+
+    expect(executed).toBe(false);
+  });
+
+  test("fails closed when the PDP is unavailable", async () => {
+    let executed = false;
+    const provider: PolicyDecisionProvider = {
+      async authorize() {
+        throw new Error("PDP unavailable");
+      },
+    };
+
+    await expect(
+      executeWithAuthorization(action, provider, async () => {
+        executed = true;
+      }),
+    ).rejects.toThrow("PDP unavailable");
 
     expect(executed).toBe(false);
   });
