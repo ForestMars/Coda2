@@ -27,10 +27,20 @@ function createMcpClient(endpoint: URL): DevoClientPort {
   const transport = new StreamableHTTPClientTransport(endpoint);
 
   return {
-    connect: () => client.connect(transport),
-    listTools: () => client.listTools(),
-    callTool: (params) => client.callTool(params),
-    close: () => client.close(),
+    connect: async () => {
+      await client.connect(transport);
+    },
+    listTools: async () => {
+      const result = await client.listTools();
+      return { tools: result.tools as unknown as DevoToolDefinition[] };
+    },
+    callTool: async (params) => {
+      const result = await client.callTool(params);
+      return result as unknown as Awaited<ReturnType<DevoClientPort["callTool"]>>;
+    },
+    close: async () => {
+      await client.close();
+    },
   };
 }
 
