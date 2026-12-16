@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test';
-import { buildSupportToolSet, isCurrentDayQuestion } from './support-agent';
+import {
+  buildSupportToolSet,
+  getModelInputSchema,
+  isCurrentDayQuestion,
+} from './support-agent';
 
 test('adapts the Devo MCP inputSchema into an AI SDK tool and dispatches through its executor', async () => {
   const manifest = [
@@ -52,6 +56,10 @@ test('exposes Devo day.get as an AI SDK tool and forwards its result', async () 
     },
   ];
   let dispatched: unknown[] = [];
+
+  const modelSchema = getModelInputSchema(manifest[0] as any);
+  expect(modelSchema.properties).toEqual({});
+  expect(modelSchema.required).toBeUndefined();
 
   const toolSet = buildSupportToolSet(manifest, async (name, input) => {
     dispatched = [name, input];
