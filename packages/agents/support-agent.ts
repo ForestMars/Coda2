@@ -44,7 +44,7 @@ const supportAgentConfig: AgentConfig = {
  * Devo requires the caller's IANA timezone for day.get. Coda supplies that
  * from its own runtime, so do not ask the model to invent or choose it.
  */
-function getModelInputSchema(tool: DevoToolDefinition): Record<string, unknown> {
+export function getModelInputSchema(tool: DevoToolDefinition): Record<string, unknown> {
   if (tool.name !== 'day.get') return tool.inputSchema;
 
   const properties =
