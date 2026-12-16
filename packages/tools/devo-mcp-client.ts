@@ -163,6 +163,7 @@ export class DevoToolServerClient {
     } catch (error) {
       // Clear a potentially broken transport, but never repeat the call.
       this.connection = undefined;
+      await client.close().catch(() => undefined);
       throw error;
     }
 
