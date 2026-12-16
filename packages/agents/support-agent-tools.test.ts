@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildSupportToolSet } from './support-agent';
 
-test('adapts canonical MCP inputSchema into an AI SDK tool and executes through runTool', async () => {
+test('adapts the Devo MCP inputSchema into an AI SDK tool and dispatches through its executor', async () => {
   const manifest = [
     {
       name: 'github.create_issue',
