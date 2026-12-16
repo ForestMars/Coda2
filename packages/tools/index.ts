@@ -6,6 +6,15 @@ import registry from "./registry.json" assert { type: "json" };
 import { runTool } from "./loader";
 
 export { runTool };
+export {
+  DevoToolServerClient,
+  callDevoTool,
+  closeDevoToolServerConnection,
+  listDevoTools,
+  type DevoClientFactory,
+  type DevoClientPort,
+  type DevoToolDefinition,
+} from "./devo-mcp-client";
 export const tools = registry;
 
 // This was our old smoke test
