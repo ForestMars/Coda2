@@ -25,7 +25,7 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
   support: {
     description: 'Support agent: handles customer inquiries, order lookups, issue tracking',
     tools: [
-      // GitHub operations (names must match packages/tools/registry.json)
+      // GitHub operations (names must match the Devo MCP tool catalog)
       'github.create_issue',
       'github.search_issues',
       'github.comment_issue',
