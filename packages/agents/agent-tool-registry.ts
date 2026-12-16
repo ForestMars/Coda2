@@ -1,11 +1,11 @@
 /**
  * @file packages/agents/agent-tool-registry.ts
  * @description Central, auditable agent-to-tools access policy.
- * 
+ *
  * This is the single source of truth for which tools each agent can access.
  * It is NOT embedded in tool manifests (tools are agent-agnostic).
  * Instead, agents reference this registry when building their tool maps.
- * 
+ *
  * For event-sourcing: this config is versioned and can be snapshotted
  * to recreate deterministic agent behavior at any point in time.
  */
@@ -42,8 +42,7 @@ export const AGENT_TOOL_POLICIES: Record<AgentType, AgentToolPolicy> = {
       'fs.bash',
       'fs.glob',
 
-      // GitHub operations execute through the Devo MCP toolserver.
-      'github.get_repo_info',
+      // GitHub operations execute through Devo and Coda's PEP.
       'github.create_issue',
       'github.search_issues',
       'github.comment_issue',
@@ -68,7 +67,7 @@ export function getAllowedToolsForAgent(agentType: AgentType): string[] {
 /**
  * Filter a tool registry by agent type.
  * @param tools Full list of available tools from registry
- * @param agentType The agent type to filter for
+ * @param agentType The agent type (e.g., 'support', 'coding')
  * @returns Only the tools this agent is allowed to use
  */
 export function filterToolsForAgent<T extends { name: string }>(
