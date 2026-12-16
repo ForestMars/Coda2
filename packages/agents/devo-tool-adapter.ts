@@ -21,12 +21,14 @@ export interface DevoToolAdapterDependencies {
     args: Record<string, unknown>,
   ) => Promise<unknown>;
   createPolicyProvider: () => PolicyDecisionProvider;
+  getClientTimezone?: () => string;
 }
 
 const defaultDependencies: DevoToolAdapterDependencies = {
   listTools: listDevoTools,
   callTool: callDevoTool,
   createPolicyProvider: getAuthorizationProvider,
+  getClientTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 };
 
 function getAllowedRemoteTools(agentType: AgentType): string[] {
@@ -115,6 +117,15 @@ export async function executeDevoToolForAgent(
     throw new Error(
       `Tool "${toolName}" is not allowed for the ${agentType} agent.`,
     );
+  }
+
+  if (toolName === "day.get") {
+    const timezone = dependencies.getClientTimezone?.() ??
+      Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!timezone) {
+      throw new Error("Could not determine the caller's IANA timezone for day.get.");
+    }
+    return dependencies.callTool(toolName, { ...input, timezone });
   }
 
   if (toolName !== "github.create_issue") {
