@@ -66,6 +66,14 @@ export function buildSupportToolSet(
 }
 
 /**
+ * Current weekday lookups are deterministic and should not depend on model
+ * tool-selection behavior.
+ */
+export function isCurrentDayQuestion(input: string): boolean {
+  return /\\bwhat day(?: of the week)?(?: is(?: it)?)?(?: today)?\\b/i.test(input);
+}
+
+/**
  * (PROJECTION) Reconstruct a human-readable conversation history from the event log.
  * This is what gives the LLM a coherent "memory" of the conversation —
  * structured graph state alone is not enough for the model to resolve
@@ -220,6 +228,52 @@ export async function* supportAgent(
  * @see {@link logger} for 'inference_complete' event structure.
  */
   const startTime = performance.now();
+
+  // Mirror Polyglot's deterministic weekday route, but execute through Devo's
+  // Streamable HTTP MCP client rather than the legacy day-server.
+  if (isCurrentDayQuestion(userInput)) {
+    yield {
+      type: 'tool_call',
+      timestamp: Date.now(),
+      toolId: 'day.get',
+      parameters: {},
+    };
+
+    const dayResult = await executeDevoToolForAgent('support', 'day.get', {});
+    session.events.push({
+      type: 'TOOL_RESULT',
+      payload: { toolId: 'day.get', result: dayResult, args: {} },
+      timestamp: Date.now(),
+    });
+
+    yield {
+      type: 'tool_result',
+      timestamp: Date.now(),
+      toolId: 'day.get',
+      result: dayResult,
+    };
+
+    const dayText =
+      dayResult &&
+      typeof dayResult === 'object' &&
+      typeof (dayResult as { text?: unknown }).text === 'string'
+        ? (dayResult as { text: string }).text
+        : dayResult &&
+            typeof dayResult === 'object' &&
+            typeof (dayResult as { day?: unknown }).day === 'string'
+          ? `Today is ${(dayResult as { day: string }).day}.`
+          : JSON.stringify(dayResult);
+
+    yield { type: 'final', timestamp: Date.now(), text: dayText };
+
+    logger.info({
+      latencyMs: Math.round(performance.now() - startTime),
+      model: supportAgentConfig.model,
+      toolCalls: 1,
+    }, 'inference_complete');
+
+    return;
+  }
 
   const response = await generateText({
     model,
