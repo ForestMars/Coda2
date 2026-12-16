@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildSupportToolSet } from './support-agent';
+import { buildSupportToolSet, isCurrentDayQuestion } from './support-agent';
 
 test('adapts the Devo MCP inputSchema into an AI SDK tool and dispatches through its executor', async () => {
   const manifest = [
@@ -59,4 +59,10 @@ test('exposes Devo day.get as an AI SDK tool and forwards its result', async () 
     text: 'Today is Tuesday',
   });
   expect(dispatched).toEqual(['day.get', {}]);
+});
+
+test('recognizes current weekday questions without routing unrelated mentions of today', () => {
+  expect(isCurrentDayQuestion('what day is it today?')).toBe(true);
+  expect(isCurrentDayQuestion('What day of the week is it?')).toBe(true);
+  expect(isCurrentDayQuestion('Can we discuss the ticket today?')).toBe(false);
 });
