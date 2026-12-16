@@ -18,7 +18,8 @@ import { rebuildGraph } from '@sup/lib/graph-reducer';
 import { AgentRuntime, AgentRuntimeStatus } from '@sup/lib';
 import { logger } from '@sup/infra/logger';
 import { CONTEXT_ANCHOR } from '@sup/agents/config';
-import type { DevoToolDefinition } from "@sup/tools";
+import { tools as registry, runTool, type DevoToolDefinition } from "@sup/tools";
+import { filterToolsForAgent } from "./agent-tool-registry";
 import { executeDevoToolForAgent, listDevoToolsForAgent } from "./devo-tool-adapter";
 // import { OutputPort } from '@sup/domain';
 
@@ -41,8 +42,8 @@ const supportAgentConfig: AgentConfig = {
 };
 
 /**
- * Convert the canonical MCP JSON Schemas into AI SDK 6 tool definitions.
- * The manifest remains the source of truth; this is only the provider adapter.
+ * Convert a JSON Schema tool definition into an AI SDK 6 tool definition.
+ * Local Coda tools and remote Devo tools share the same schema shape.
  */
 export function buildSupportToolSet(
   availableTools: DevoToolDefinition[],
@@ -57,13 +58,34 @@ export function buildSupportToolSet(
       return [
         tool.name,
         {
-          description: tool.description,
+          description: tool.description ?? tool.name,
           inputSchema: jsonSchema(tool.inputSchema),
           execute: async (input) => executeTool(tool.name, input),
         },
       ];
     }),
   );
+}
+
+/**
+ * Keep Coda-local capabilities local while routing GitHub tools through Devo.
+ * This makes the two execution paths explicit and independently testable.
+ */
+export function buildSupportToolRegistry(
+  localTools: DevoToolDefinition[],
+  remoteTools: DevoToolDefinition[],
+  executeLocalTool: (toolName: string, input: Record<string, unknown>) => Promise<unknown>,
+  executeRemoteTool: (toolName: string, input: Record<string, unknown>) => Promise<unknown>,
+) {
+  const localToolSet = buildSupportToolSet(localTools, executeLocalTool);
+  const remoteToolSet = buildSupportToolSet(remoteTools, executeRemoteTool);
+  const collisions = Object.keys(localToolSet).filter((name) => name in remoteToolSet);
+
+  if (collisions.length > 0) {
+    throw new Error(`Support tools are registered locally and remotely: ${collisions.join(", ")}.`);
+  }
+
+  return { ...localToolSet, ...remoteToolSet };
 }
 
 /**
@@ -86,7 +108,7 @@ function buildConversationHistory(events: AgentEvent[]): string {
       return null;
     })
     .filter(Boolean)
-    .join('\n');
+    .join('\\n');
 }
 
 
@@ -156,12 +178,12 @@ export async function* supportAgent(
     instructions,           // Constitution — who you are, non-negotiables
     protocol.systemPrompt,  // What to do RIGHT NOW — close to the data it governs
     CONTEXT_ANCHOR,         // How to interpret what follows
-    '### CURRENT KNOWLEDGE_GRAPH\n' +
-    'The following represents memory reconstructed from this conversation\'s event history. ' +
+    '### CURRENT KNOWLEDGE_GRAPH\\n' +
+    'The following represents memory reconstructed from this conversation\\'s event history. ' +
     'Only records explicitly present in the event history are facts; ' +
-    'a session or message does not imply a ticket or project issue.\n',
+    'a session or message does not imply a ticket or project issue.\\n',
     graphContext,           // The World Model — last thing read, most salient
-  ].filter(Boolean).join('\n\n');
+  ].filter(Boolean).join('\\n\\n');
 
   // Include reconstructed conversation history in the prompt so the model
   // can resolve cross-turn references (e.g. "it" → order #999).
@@ -169,22 +191,26 @@ export async function* supportAgent(
   // graph state alone is not sufficient for pronoun/entity resolution.
   const conversationHistory = buildConversationHistory(session.events);
   const fullPrompt = conversationHistory
-    ? `${conversationHistory}\nUser: ${userInput}`
+    ? `${conversationHistory}\\nUser: ${userInput}`
     : userInput;
 
-  // Discover the remote catalog for this agent. GitHub execution goes through
-  // Devo; create_issue remains gated by Coda's existing OPA-backed PEP.
-  const supportTools = await listDevoToolsForAgent("support");
-  const supportToolSet = buildSupportToolSet(
-    supportTools,
+  // GitHub operations execute through Devo. Keep non-GitHub support tools,
+  // such as day.get, in Coda's local registry and dispatch them locally.
+  const localSupportTools = filterToolsForAgent(registry, 'support')
+    .filter((tool) => !tool.name.startsWith('github.'));
+  const remoteSupportTools = await listDevoToolsForAgent("support");
+  const supportToolDefinitions = [...localSupportTools, ...remoteSupportTools];
+  const supportToolSet = buildSupportToolRegistry(
+    localSupportTools,
+    remoteSupportTools,
+    runTool,
     (toolName, input) =>
       executeDevoToolForAgent("support", toolName, input),
   );
 
-  // Capture the exact assembled prompt and equivalent native Ollama request
-  // for an isolated reproduction. This does not execute returned tool calls.
+  // Capture the exact assembled prompt and tool catalog for an isolated reproduction.
   if (process.env.CODA_DEBUG_PROMPT === 'true') {
-    const ollamaTools = supportTools.map((tool) => ({
+    const ollamaTools = supportToolDefinitions.map((tool) => ({
       type: 'function',
       function: {
         name: tool.name,
@@ -268,7 +294,7 @@ export async function* supportAgent(
       model,
       system: systemPrompt,
       temperature: supportAgentConfig.temperature,
-      prompt: `${updatedHistory}\n\nBased on the tool results above, summarize the current status for the user.`,
+      prompt: `${updatedHistory}\\n\\nBased on the tool results above, summarize the current status for the user.`,
     });
 
     yield { type: 'final', timestamp: Date.now(), text: finalResponse.text };
