@@ -1,10 +1,5 @@
 import { expect, test } from 'bun:test';
-import { tools as registry } from '@sup/tools';
-import {
-  buildSupportToolRegistry,
-  buildSupportToolSet,
-} from './support-agent';
-import { filterToolsForAgent } from './agent-tool-registry';
+import { buildSupportToolSet } from './support-agent';
 
 test('adapts the Devo MCP inputSchema into an AI SDK tool and dispatches through its executor', async () => {
   const manifest = [
@@ -38,42 +33,30 @@ test('adapts the Devo MCP inputSchema into an AI SDK tool and dispatches through
   expect(received).toEqual(['github.create_issue', args]);
 });
 
-test('keeps day.get local while dispatching GitHub support tools through Devo', async () => {
-  const allowedSupportTools = filterToolsForAgent(registry, 'support');
-  const localTools = allowedSupportTools.filter((tool) => !tool.name.startsWith('github.'));
-  const remoteTools = [
+test('exposes Devo day.get as an AI SDK tool and forwards its result', async () => {
+  const manifest = [
     {
-      name: 'github.search_issues',
-      description: 'Search issues in the configured repository.',
+      name: 'day.get',
+      description: 'Returns the current day of the week',
       inputSchema: {
         type: 'object',
-        properties: { query: { type: 'string' } },
-        required: ['query'],
+        properties: {},
+        additionalProperties: false,
       },
     },
   ];
+  let dispatched: unknown[] = [];
 
-  expect(localTools.map((tool) => tool.name)).toEqual(['day.get']);
+  const toolSet = buildSupportToolSet(manifest, async (name, input) => {
+    dispatched = [name, input];
+    return { day: 'Tuesday', text: 'Today is Tuesday' };
+  });
 
-  const dispatched: string[] = [];
-  const toolSet = buildSupportToolRegistry(
-    localTools,
-    remoteTools,
-    async (name) => {
-      dispatched.push(`local:${name}`);
-      return { day: 'Tuesday' };
-    },
-    async (name) => {
-      dispatched.push(`devo:${name}`);
-      return { issues: [] };
-    },
-  );
-
-  await expect((toolSet['day.get'] as any).execute({})).resolves.toEqual({
+  const dayGet = toolSet['day.get'] as any;
+  expect(dayGet.inputSchema).toBeDefined();
+  await expect(dayGet.execute({})).resolves.toEqual({
     day: 'Tuesday',
+    text: 'Today is Tuesday',
   });
-  await expect((toolSet['github.search_issues'] as any).execute({ query: 'login' })).resolves.toEqual({
-    issues: [],
-  });
-  expect(dispatched).toEqual(['local:day.get', 'devo:github.search_issues']);
+  expect(dispatched).toEqual(['day.get', {}]);
 });
